@@ -656,9 +656,13 @@ class DevVoiceApp(tk.Tk):
 
         def grab():
             try:
+                import time as _time
                 from PIL import ImageGrab
                 self._paint_demo_state()  # re-apply in case a callback reset it
                 self.update_idletasks()
+                self.update()
+                # let the compositor actually put those pixels on the screen
+                _time.sleep(0.6)
                 self.update()
                 report({"phase": "grabbing"})
                 x, y = self.winfo_rootx(), self.winfo_rooty()
