@@ -138,7 +138,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if report.get("ok") else 1
 
     from .ui import DevVoiceApp
-    app = DevVoiceApp(cfg)
+    headless = bool(args.screenshot or args.screenshot_settings)
+    app = DevVoiceApp(cfg, headless=headless)
     if args.screenshot:
         app.after(700, lambda: app.capture_shot(args.screenshot))
     elif args.screenshot_settings:

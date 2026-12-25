@@ -81,8 +81,9 @@ def f(size: int = 10, weight: str = "normal"):
 
 
 class DevVoiceApp(tk.Tk):
-    def __init__(self, cfg):
+    def __init__(self, cfg, headless: bool = False):
         super().__init__()
+        self.headless = headless
         set_dpi_aware()
         self.cfg = cfg
         self.log = LOG
@@ -233,7 +234,8 @@ class DevVoiceApp(tk.Tk):
             self.speaker.say(ar("DevPro Voice جاهز. اضغط كنترول و سبيس واتكلم"), "ok_startup")
 
         threading.Thread(target=prepare, daemon=True, name="prepare").start()
-        self._start_tray()
+        if not self.headless:
+            self._start_tray()
 
     def _bind_hotkey(self) -> None:
         if getattr(self, "hotkey_watcher", None):
@@ -672,7 +674,10 @@ class DevVoiceApp(tk.Tk):
             except Exception:
                 print("SHOT-ERROR " + traceback.format_exc(), flush=True)
             finally:
-                self.destroy()
+                try:
+                    self.shutdown()
+                finally:
+                    os._exit(0)
 
         self.after(1200, grab)
 
@@ -923,10 +928,17 @@ def _capture_settings_shot(self, path: str) -> None:
             img = ImageGrab.grab(bbox=(x, y, x + window.winfo_width(),
                                        y + window.winfo_height()))
             img.save(path, "PNG")
+            print(f"SHOT-SAVED {path} {img.size}", flush=True)
+        except Exception:
+            import traceback
+            print("SHOT-ERROR " + traceback.format_exc(), flush=True)
         finally:
-            self.destroy()
+            try:
+                self.shutdown()
+            finally:
+                os._exit(0)
 
-    self.after(1400, grab)
+    self.after(1600, grab)
 
 
 DevVoiceApp.capture_settings_shot = _capture_settings_shot
