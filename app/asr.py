@@ -79,19 +79,10 @@ class VoskASR:
         if not pcm:
             return out
 
-        if self._gram is not None:
-            t0 = time.perf_counter()
-            try:
-                out["grammar_text"] = json.loads(self._gram.FinalResult()).get("text", "")
-            except Exception:
-                out["grammar_text"] = ""
-            out["ms_grammar"] = (time.perf_counter() - t0) * 1000
-            cmd = nlp.parse(out["grammar_text"])
-            clean = "[unk]" not in out["grammar_text"]
-            if cmd.ok and clean and (cmd.kind not in nlp.NEEDS_ARG or cmd.arg):
-                out.update(text=out["grammar_text"], cmd=cmd, path="grammar")
-                return out
-
+        # The open-vocabulary pass is the accurate one: a constrained grammar
+        # happily "hears" a command inside ordinary speech ("اكتب مرحبا بيك"
+        # came back as "كتم"), so it is only a fallback for when the open
+        # transcript parses to nothing at all.
         t0 = time.perf_counter()
         try:
             rec = self.new_recognizer(False)
@@ -101,12 +92,28 @@ class VoskASR:
         except Exception:
             out["open_text"] = ""
         out["ms_open"] = (time.perf_counter() - t0) * 1000
-        out["cmd"] = nlp.parse(out["open_text"])
+
+        cmd = nlp.parse(out["open_text"])
+        if cmd.ok:
+            out.update(text=out["open_text"], cmd=cmd, path="open")
+            return out
+
+        if self._gram is not None:
+            t0 = time.perf_counter()
+            try:
+                out["grammar_text"] = json.loads(self._gram.FinalResult()).get("text", "")
+            except Exception:
+                out["grammar_text"] = ""
+            out["ms_grammar"] = (time.perf_counter() - t0) * 1000
+            gcmd = nlp.parse(out["grammar_text"])
+            clean = "[unk]" not in out["grammar_text"]
+            if gcmd.ok and clean and (gcmd.kind not in nlp.NEEDS_ARG or gcmd.arg):
+                out.update(text=out["grammar_text"], cmd=gcmd, path="grammar")
+                return out
+
+        out["cmd"] = cmd
         out["text"] = out["open_text"] or out["grammar_text"]
-        out["path"] = "open" if out["open_text"] else "grammar"
-        if not out["text"]:
-            out["cmd"] = nlp.parse(out["grammar_text"])
-            out["text"] = out["grammar_text"]
+        out["path"] = "open"
         return out
 
     # -- helpers -------------------------------------------------------

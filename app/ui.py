@@ -158,16 +158,16 @@ class DevVoiceApp(tk.Tk):
         self._tag_new("btn_mic", marker)
         cv.tag_bind("btn_mic", "<Button-1>", lambda _e: self._click_mic())
 
-        # heard / action / status
-        self.heard = tk.Label(self, text="", bg=C["bg"], fg=C["text"], font=f(13),
-                              anchor="e", justify="right", wraplength=300)
-        self.heard.place(x=112, y=64, width=300, height=44)
-        self.action = tk.Label(self, text="", bg=C["bg"], fg=C["teal2"], font=f(9),
-                               anchor="e", justify="right", wraplength=300)
-        self.action.place(x=112, y=110, width=300, height=22)
-        self.status = tk.Label(self, text="", bg=C["bg"], fg=C["muted"], font=f(8),
-                               anchor="e", justify="right", wraplength=300)
-        self.status.place(x=112, y=132, width=300, height=20)
+        # heard / action / status: canvas text items, so they always paint above
+        # the background canvas and wrap like labels would
+        self.heard_id = cv.create_text(414, 60, text="", anchor="ne", fill=C["text"],
+                                       font=f(13), width=300, justify="right")
+        self.action_id = cv.create_text(414, 108, text="", anchor="ne",
+                                        fill=C["teal2"], font=f(9), width=300,
+                                        justify="right")
+        self.status_id = cv.create_text(414, 132, text="", anchor="ne",
+                                        fill=C["muted"], font=f(8), width=300,
+                                        justify="right")
 
         # waveform
         self.wave_ids = []
@@ -314,7 +314,8 @@ class DevVoiceApp(tk.Tk):
 
     def _show_heard(self, res: dict, latency: float) -> None:
         text = res["text"] or ""
-        self.heard.configure(text=ar(text) if text else ar("(مفيش كلام)"))
+        self.canvas.itemconfigure(self.heard_id,
+                                  text=ar(text) if text else ar("(مفيش كلام)"))
         ms = res["ms_grammar"] + res["ms_open"]
         self._status(f"{res['cmd'].kind} · {ms:.0f}ms تحليل · {latency:.0f}ms للأمر")
 
@@ -323,7 +324,10 @@ class DevVoiceApp(tk.Tk):
             self.canvas.addtag_withtag(tag, item)
 
     def _status(self, text: str) -> None:
-        self.status.configure(text=ar(text))
+        try:
+            self.canvas.itemconfigure(self.status_id, text=ar(text))
+        except Exception:
+            pass
 
     def _set_state(self, state: str) -> None:
         self.state_name = state
@@ -394,9 +398,9 @@ class DevVoiceApp(tk.Tk):
         spoken = text
         if ok and key == "ok_open" and detail:
             spoken = f"فتحت {detail}"
-        self._ui(lambda: self.action.configure(
-            text=ar(spoken or detail or ""),
-            fg=C["teal2"] if ok else C["red"]))
+        self._ui(lambda: self.canvas.itemconfigure(
+            self.action_id, text=ar(spoken or detail or ""),
+            fill=C["teal2"] if ok else C["red"]))
         if self.speaker.mode == "sapi" and spoken:
             self.speaker.say(ar(spoken), key)
         else:
@@ -611,8 +615,8 @@ class DevVoiceApp(tk.Tk):
     def capture_shot(self, path: str) -> None:
         """Render the window for visual verification in CI."""
         self._set_state("recording")
-        self.heard.configure(text=ar("افتح جوجل كروم"))
-        self.action.configure(text=ar("فتحت Chrome"))
+        self.canvas.itemconfigure(self.heard_id, text=ar("افتح جوجل كروم"))
+        self.canvas.itemconfigure(self.action_id, text=ar("فتحت Chrome"))
         self._status("open · 42ms تحليل · 61ms للأمر")
         self.entry.delete(0, "end")
         self.entry.insert(0, ar("اكتب أمرك هنا واضغط Enter"))
