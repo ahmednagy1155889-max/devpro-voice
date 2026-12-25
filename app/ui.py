@@ -617,30 +617,60 @@ class DevVoiceApp(tk.Tk):
             return
         self._logs_window = LogsWindow(self)
 
-    def capture_shot(self, path: str) -> None:
-        """Render the window for visual verification in CI."""
+    def _paint_demo_state(self) -> None:
+        """Put the window into a representative state (used by the CI shots)."""
         self._set_state("recording")
         self.canvas.itemconfigure(self.heard_id, text=ar("افتح جوجل كروم"))
         self.canvas.itemconfigure(self.action_id, text=ar("فتحت Chrome"))
-        self._status("open · 42ms تحليل · 61ms للأمر")
-        self.entry.delete(0, "end")
-        self.entry.insert(0, ar("اكتب أمرك هنا واضغط Enter"))
-        self.entry.configure(fg=C["muted"])
+        self._status("61 مللي ثانية · فتح")
         self._level = 0.8
         self._refresh_model_label()
-        self.update_idletasks()
-        self.update()
+
+    def capture_shot(self, path: str) -> None:
+        """Render the window for visual verification in CI."""
+        import json
+        import traceback
+
+        def report(extra: dict) -> None:
+            info = {"state": self.state_name,
+                    "heard": self.canvas.itemcget(self.heard_id, "text"),
+                    "heard_bbox": self.canvas.bbox(self.heard_id),
+                    "action": self.canvas.itemcget(self.action_id, "text"),
+                    "status": self.canvas.itemcget(self.status_id, "text"),
+                    "footer": self.canvas.itemcget(self.model_label, "text"),
+                    "items": len(self.canvas.find_all()),
+                    "geometry": self.geometry()}
+            info.update(extra)
+            print("SHOT-DEBUG " + json.dumps(info, ensure_ascii=False), flush=True)
+
+        try:
+            self._paint_demo_state()
+            self.entry.delete(0, "end")
+            self.entry.insert(0, ar("اكتب أمرك هنا واضغط Enter"))
+            self.entry.configure(fg=C["muted"])
+            self.update_idletasks()
+            self.update()
+            report({"phase": "scheduled"})
+        except Exception:
+            print("SHOT-ERROR " + traceback.format_exc(), flush=True)
 
         def grab():
             try:
                 from PIL import ImageGrab
+                self._paint_demo_state()  # re-apply in case a callback reset it
+                self.update_idletasks()
+                self.update()
+                report({"phase": "grabbing"})
                 x, y = self.winfo_rootx(), self.winfo_rooty()
                 img = ImageGrab.grab(bbox=(x, y, x + self.W, y + self.H))
                 img.save(path, "PNG")
+                print(f"SHOT-SAVED {path} {img.size}", flush=True)
+            except Exception:
+                print("SHOT-ERROR " + traceback.format_exc(), flush=True)
             finally:
                 self.destroy()
 
-        self.after(900, grab)
+        self.after(1200, grab)
 
 
 def _png_b64(img) -> bytes:
