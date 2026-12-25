@@ -61,6 +61,14 @@ SPEECH = {
     "err_vision": "محاولة الذكاء الاصطناعي فشلت",
 }
 
+COMMAND_AR = {
+    "open": "فتح", "type": "كتابة", "search": "بحث", "close_app": "قفل برنامج",
+    "close_window": "قفل نافذة", "screenshot": "سكرين شوت",
+    "record_start": "تسجيل شاشة", "record_stop": "وقف تسجيل", "vol_up": "علي الصوت",
+    "vol_down": "وطي الصوت", "mute": "كتم", "power_off": "قفل الجهاز",
+    "restart": "ريستارت", "cancel": "إلغاء", "yes": "نعم", "no": "لا", "none": "",
+}
+
 HOTKEYS = ["ctrl+space", "ctrl+alt+space", "ctrl+shift+space", "alt+space", "f9"]
 MODELS = [
     ("models/vosk-model-small-ar-tn-0.1-linto", "سريع (مضمّن، 158 ميجا)"),
@@ -108,10 +116,6 @@ class DevVoiceApp(tk.Tk):
         self.W, self.H = 430, 286
         self.overrideredirect(True)
         self.attributes("-topmost", True)
-        try:
-            self.attributes("-alpha", 0.985)
-        except Exception:
-            pass
         self.configure(bg=C["bg"])
         sw = self.winfo_screenwidth()
         sh = self.winfo_screenheight()
@@ -316,8 +320,7 @@ class DevVoiceApp(tk.Tk):
         text = res["text"] or ""
         self.canvas.itemconfigure(self.heard_id,
                                   text=ar(text) if text else ar("(مفيش كلام)"))
-        ms = res["ms_grammar"] + res["ms_open"]
-        self._status(f"{res['cmd'].kind} · {ms:.0f}ms تحليل · {latency:.0f}ms للأمر")
+        self._status(f"{latency:.0f} مللي ثانية · {COMMAND_AR.get(res['cmd'].kind, '')}")
 
     def _tag_new(self, tag: str, marker: int) -> None:
         for item in self.canvas.find_all()[marker:]:
@@ -529,10 +532,12 @@ class DevVoiceApp(tk.Tk):
         self.after(60, self._tick)
 
     def _refresh_model_label(self) -> None:
-        name = self.asr.model_dir.name.replace("vosk-model-", "")
+        fast = "mgb2" not in self.asr.model_dir.name.lower()
+        model = "موديل سريع" if fast else "موديل أدق"
         tts = "صوت عربي" if self.speaker.mode == "sapi" else "أصوات جاهزة"
+        hotkey = str(self.cfg.get("hotkey")).replace("ctrl", "Ctrl").replace("space", "Space")
         self.canvas.itemconfigure(self.model_label,
-                                  text=ar(f"{name} · {tts} · {self.cfg.get('hotkey')}"))
+                                  text=ar(f"{model} · {tts} · {hotkey}"))
 
     def _drag_start(self, event) -> None:
         self._drag = (event.x_root - self.winfo_x(), event.y_root - self.winfo_y())
@@ -623,6 +628,7 @@ class DevVoiceApp(tk.Tk):
         self.entry.configure(fg=C["muted"])
         self._level = 0.8
         self._refresh_model_label()
+        self.update_idletasks()
         self.update()
 
         def grab():
@@ -668,39 +674,64 @@ class _DarkWindow(tk.Toplevel):
 
 
 class SettingsWindow(_DarkWindow):
+    """Scrollable settings: the save button stays pinned at the bottom."""
+
     def __init__(self, app: DevVoiceApp):
-        super().__init__(app, ar("إعدادات DevPro Voice"), "560x660+120+80")
+        super().__init__(app, ar("إعدادات DevPro Voice"), "560x640+120+60")
         self.app = app
         self.cfg = app.cfg
-        outer = tk.Frame(self, bg=C["bg"])
-        outer.pack(fill="both", expand=True, padx=18, pady=14)
+        self.minsize(520, 420)
+
+        bar = tk.Frame(self, bg=C["bg"])
+        bar.pack(side="bottom", fill="x", padx=18, pady=10)
+        self.button(bar, "حفظ", self._save, primary=True).pack(side="right", padx=4)
+        self.button(bar, "إغلاق", self.destroy).pack(side="right", padx=4)
+        self.button(bar, "السجل", lambda: app.open_logs()).pack(side="right", padx=4)
+        tk.Frame(self, bg=C["line"], height=1).pack(side="bottom", fill="x")
+
+        wrap = tk.Frame(self, bg=C["bg"])
+        wrap.pack(fill="both", expand=True)
+        self._scroll = tk.Canvas(wrap, bg=C["bg"], highlightthickness=0)
+        vsb = tk.Scrollbar(wrap, orient="vertical", command=self._scroll.yview)
+        self._scroll.configure(yscrollcommand=vsb.set)
+        vsb.pack(side="left", fill="y")
+        self._scroll.pack(side="left", fill="both", expand=True)
+        body = tk.Frame(self._scroll, bg=C["bg"])
+        self._window_id = self._scroll.create_window((0, 0), window=body, anchor="nw")
+        body.bind("<Configure>",
+                  lambda _e: self._scroll.configure(scrollregion=self._scroll.bbox("all")))
+        self._scroll.bind("<Configure>",
+                          lambda e: self._scroll.itemconfigure(self._window_id, width=e.width))
+        for widget in (self._scroll, body):
+            widget.bind("<MouseWheel>", self._wheel)
+
+        outer = tk.Frame(body, bg=C["bg"])
+        outer.pack(fill="both", expand=True, padx=18, pady=(12, 6))
 
         self._heading(outer, "الهوت كي (اضغط واتكلم)")
-        self.hotkey_var = tk.StringVar(value=str(self.cfg.get("hotkey")))
         row = tk.Frame(outer, bg=C["bg"])
         row.pack(fill="x", pady=(2, 10))
+        self.hotkey_var = tk.StringVar(value=str(self.cfg.get("hotkey")))
         om = tk.OptionMenu(row, self.hotkey_var, *HOTKEYS)
         om.configure(bg=C["panel2"], fg=C["text"], font=f(9), relief="flat",
                      highlightthickness=0, activebackground=C["panel2"])
         om["menu"].configure(bg=C["panel2"], fg=C["text"], font=f(9))
-        om.pack(side="right")
-        self.label(row, "هوتميل", 8, C["muted"]).pack(side="right", padx=8)
+        om.pack(side="left")
+        self.label(row, "الهوت كي الحالي", 8, C["muted"]).pack(side="right", padx=8)
 
         self._heading(outer, "موديل الصوت العربي (السرعة والدقة)")
         self.model_var = tk.StringVar(value=str(self.cfg.get("model_dir")))
         for path, title in MODELS:
-            rb = tk.Radiobutton(outer, text=ar(title), value=path,
-                                variable=self.model_var, bg=C["bg"], fg=C["text"],
-                                selectcolor=C["panel2"], activebackground=C["bg"],
-                                activeforeground=C["teal2"], font=f(9), anchor="e",
-                                justify="right")
-            rb.pack(fill="x")
+            tk.Radiobutton(outer, text=ar(title), value=path, variable=self.model_var,
+                           bg=C["bg"], fg=C["text"], selectcolor=C["panel2"],
+                           activebackground=C["bg"], activeforeground=C["teal2"],
+                           font=f(9), anchor="e", justify="right").pack(fill="x")
         self.custom_model = tk.Entry(outer, bg=C["panel2"], fg=C["text"], relief="flat",
                                      font=f(8), insertbackground=C["teal"])
         self.custom_model.pack(fill="x", pady=4)
         self.custom_model.insert(0, str(self.cfg.get("model_dir")))
         self.label(outer, "الموديل الأدق لازم تنزّله مرة واحدة وتحطه في مجلد models.",
-                   8, C["muted"]).pack(fill="x", pady=(0, 8))
+                   8, C["muted"]).pack(fill="x", pady=(0, 6))
 
         self._heading(outer, "أماكن البحث عن الملفات والبرامج")
         self.folders = tk.Listbox(outer, height=4, bg=C["panel2"], fg=C["text"],
@@ -710,7 +741,7 @@ class SettingsWindow(_DarkWindow):
         for folder in self.cfg.get("search_folders") or []:
             self.folders.insert("end", folder)
         row = tk.Frame(outer, bg=C["bg"])
-        row.pack(fill="x", pady=(4, 10))
+        row.pack(fill="x", pady=(4, 6))
         self.button(row, "إضافة مجلد", self._add_folder).pack(side="right", padx=4)
         self.button(row, "حذف المحدد", self._remove_folder).pack(side="right")
 
@@ -722,14 +753,15 @@ class SettingsWindow(_DarkWindow):
         entry.pack(fill="x")
         entry.bind("<Return>", lambda _e: self._try_command())
         self.test_result = self.label(outer, "", 9, C["teal2"])
-        self.test_result.pack(fill="x", pady=(2, 8))
+        self.test_result.pack(fill="x", pady=(2, 6))
         self.button(outer, "نفّذ الأمر", self._try_command, primary=True).pack(anchor="e")
 
         self._heading(outer, "الصوت")
-        mode = "صوت عربي من ويندوز" if app.speaker.mode == "sapi" else "أصوات جاهزة (مفيش صوت عربي على الويندوز)"
+        mode = ("صوت عربي من ويندوز" if app.speaker.mode == "sapi"
+                else "أصوات جاهزة (مفيش صوت عربي على الويندوز)")
         self.label(outer, f"طريقة الكلام: {mode}", 9, C["text"]).pack(fill="x")
         self.button(outer, "اختبر الصوت", lambda: app.speaker.say(
-            ar("أهلا يا أحمد، أنا DevPro Voice"), "ok_startup")).pack(anchor="e", pady=(2, 10))
+            "أهلا يا أحمد، أنا ديف برو فويس", "ok_startup")).pack(anchor="e", pady=(2, 6))
 
         self._heading(outer, "الذكاء الاصطناعي (تجريبي - أبطأ وأقل دقة)")
         self.phase2_var = tk.BooleanVar(value=bool(self.cfg.get("phase2_enabled")))
@@ -739,25 +771,23 @@ class SettingsWindow(_DarkWindow):
                        activeforeground=C["teal2"], font=f(9), anchor="e",
                        justify="right").pack(fill="x")
         self.key_var = tk.StringVar(value=str(self.cfg.get("groq_key") or ""))
-        key_entry = tk.Entry(outer, textvariable=self.key_var, show="•",
-                             bg=C["panel2"], fg=C["text"], relief="flat", font=f(9),
-                             insertbackground=C["teal"])
-        key_entry.pack(fill="x", pady=2)
+        tk.Entry(outer, textvariable=self.key_var, show="•", bg=C["panel2"],
+                 fg=C["text"], relief="flat", font=f(9),
+                 insertbackground=C["teal"]).pack(fill="x", pady=2)
         self.model_var2 = tk.StringVar(value=str(self.cfg.get("groq_model") or
                                                  vision.DEFAULT_MODEL))
-        model_entry = tk.Entry(outer, textvariable=self.model_var2, bg=C["panel2"],
-                               fg=C["text"], relief="flat", font=f(8),
-                               insertbackground=C["teal"])
-        model_entry.pack(fill="x")
+        tk.Entry(outer, textvariable=self.model_var2, bg=C["panel2"], fg=C["text"],
+                 relief="flat", font=f(8),
+                 insertbackground=C["teal"]).pack(fill="x")
         self.label(outer, "المفتاح بيتخزن على جهازك في ملف الإعدادات، مش جوه البرنامج. "
                           "فهم الشاشة بياخد ثانية أو أكتر لكل خطوة، والأوامر العادية أسرع وأدق منه.",
-                   8, C["muted"], wraplength=500).pack(fill="x", pady=(2, 10))
+                   8, C["muted"]).pack(fill="x", pady=(2, 12))
 
-        row = tk.Frame(outer, bg=C["bg"])
-        row.pack(fill="x", pady=(6, 0))
-        self.button(row, "حفظ", self._save, primary=True).pack(side="right", padx=4)
-        self.button(row, "السجل", lambda: app.open_logs()).pack(side="right", padx=4)
-        self.button(row, "إغلاق", self.destroy).pack(side="right")
+    def _wheel(self, event) -> None:
+        try:
+            self._scroll.yview_scroll(int(-event.delta / 120), "units")
+        except Exception:
+            pass
 
     def _heading(self, parent, text: str) -> None:
         tk.Label(parent, text=ar(text), bg=C["bg"], fg=C["teal2"], font=f(9, "bold"),
@@ -777,13 +807,7 @@ class SettingsWindow(_DarkWindow):
         if not text:
             return
         cmd = nlp.parse(text)
-        pretty = {"none": "مش فاهم", "open": "فتح", "type": "كتابة", "search": "بحث",
-                  "close_app": "قفل برنامج", "close_window": "قفل نافذة",
-                  "screenshot": "سكرين شوت", "record_start": "تسجيل شاشة",
-                  "record_stop": "وقف تسجيل", "vol_up": "علي الصوت",
-                  "vol_down": "وطي الصوت", "mute": "كتم", "power_off": "قفل الجهاز",
-                  "restart": "ريستارت", "cancel": "إلغاء", "yes": "نعم", "no": "لا"}
-        label = pretty.get(cmd.kind, cmd.kind)
+        label = COMMAND_AR.get(cmd.kind, "") or "مش فاهم"
         detail = f" · {cmd.arg}" if cmd.arg else ""
         self.test_result.configure(text=ar(f"{label}{detail}  ({cmd.score:.2f})"))
 
@@ -812,7 +836,7 @@ class SettingsWindow(_DarkWindow):
         threading.Thread(target=warm, daemon=True).start()
         app.index.refresh_async()
         app._refresh_model_label()
-        app._status("اتحفظ ✅")
+        app._status("اتحفظ")
         self.destroy()
 
 
