@@ -17,6 +17,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+try:  # Windows consoles default to cp1252 and choke on Arabic
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
 from app import nlp  # noqa: E402
 
 CHUNK_MS = 30
