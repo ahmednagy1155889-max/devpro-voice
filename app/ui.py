@@ -163,16 +163,13 @@ class DevVoiceApp(tk.Tk):
         self._tag_new("btn_mic", marker)
         cv.tag_bind("btn_mic", "<Button-1>", lambda _e: self._click_mic())
 
-        # heard / action / status: canvas text items, so they always paint above
-        # the background canvas and wrap like labels would
-        self.heard_id = cv.create_text(414, 60, text="", anchor="ne", fill=C["text"],
-                                       font=f(13), width=300, justify="right")
-        self.action_id = cv.create_text(414, 108, text="", anchor="ne",
-                                        fill=C["teal2"], font=f(9), width=300,
-                                        justify="right")
-        self.status_id = cv.create_text(414, 132, text="", anchor="ne",
-                                        fill=C["muted"], font=f(8), width=300,
-                                        justify="right")
+        # heard / action / status: canvas text items that are recreated on every
+        # change. A text item created empty and then reconfigured never repaints
+        # on an opaque window, which left the bar looking blank.
+        self.heard_id = self.action_id = self.status_id = None
+        self._heard(" ")
+        self._action(" ")
+        self._status(" ")
 
         # waveform
         self.wave_ids = []
@@ -196,8 +193,8 @@ class DevVoiceApp(tk.Tk):
         self.entry.bind("<FocusOut>", self._restore_placeholder)
 
         # bottom bar
-        self.model_label = cv.create_text(26, 252, text="", fill=C["muted"],
-                                          font=f(8), anchor="w")
+        self.model_label = None
+        self._footer(" ")
         marker = len(cv.find_all())
         icons.gear(cv, 330, 252, 16, C["muted"], 1.8)
         self._tag_new("btn_settings", marker)
@@ -231,7 +228,7 @@ class DevVoiceApp(tk.Tk):
             self.log.info("tts_ready", mode=mode, voice=self.speaker.voice_name)
             self._ui(self._refresh_model_label)
             self.index.refresh_async()
-            self.speaker.say(ar("DevPro Voice جاهز. اضغط كنترول و سبيس واتكلم"), "ok_startup")
+            self.speaker.say("DevPro Voice جاهز. اضغط كنترول و سبيس واتكلم", "ok_startup")
 
         threading.Thread(target=prepare, daemon=True, name="prepare").start()
         if not self.headless:
@@ -320,19 +317,39 @@ class DevVoiceApp(tk.Tk):
 
     def _show_heard(self, res: dict, latency: float) -> None:
         text = res["text"] or ""
-        self.canvas.itemconfigure(self.heard_id,
-                                  text=ar(text) if text else ar("(مفيش كلام)"))
+        self._heard(text or "(مفيش كلام)")
         self._status(f"{latency:.0f} مللي ثانية · {COMMAND_AR.get(res['cmd'].kind, '')}")
+
+    def _canvas_text(self, attr: str, x: int, y: int, text: str, **kw) -> None:
+        text = ar(text) if (text or "").strip() else " "
+        old = getattr(self, attr, None)
+        if old is not None:
+            try:
+                self.canvas.delete(old)
+            except Exception:
+                pass
+        setattr(self, attr, self.canvas.create_text(x, y, text=text or " ", **kw))
+
+    def _heard(self, text: str) -> None:
+        self._canvas_text("heard_id", 414, 60, text, anchor="ne", fill=C["text"],
+                          font=f(13), width=300, justify="right")
+
+    def _action(self, text: str, ok: bool = True) -> None:
+        self._canvas_text("action_id", 414, 108, text, anchor="ne",
+                          fill=C["teal2"] if ok else C["red"], font=f(9),
+                          width=300, justify="right")
+
+    def _status(self, text: str) -> None:
+        self._canvas_text("status_id", 414, 132, text, anchor="ne", fill=C["muted"],
+                          font=f(8), width=300, justify="right")
+
+    def _footer(self, text: str) -> None:
+        self._canvas_text("model_label", 26, 252, text, anchor="w", fill=C["muted"],
+                          font=f(8))
 
     def _tag_new(self, tag: str, marker: int) -> None:
         for item in self.canvas.find_all()[marker:]:
             self.canvas.addtag_withtag(tag, item)
-
-    def _status(self, text: str) -> None:
-        try:
-            self.canvas.itemconfigure(self.status_id, text=ar(text))
-        except Exception:
-            pass
 
     def _set_state(self, state: str) -> None:
         self.state_name = state
@@ -403,11 +420,9 @@ class DevVoiceApp(tk.Tk):
         spoken = text
         if ok and key == "ok_open" and detail:
             spoken = f"فتحت {detail}"
-        self._ui(lambda: self.canvas.itemconfigure(
-            self.action_id, text=ar(spoken or detail or ""),
-            fill=C["teal2"] if ok else C["red"]))
+        self._ui(lambda: self._action(spoken or detail or "", ok))
         if self.speaker.mode == "sapi" and spoken:
-            self.speaker.say(ar(spoken), key)
+            self.speaker.say(spoken, key)  # SAPI needs logical order, not shaped text
         else:
             self.speaker.say("", key)
         if not ok:
@@ -538,8 +553,7 @@ class DevVoiceApp(tk.Tk):
         model = "موديل سريع" if fast else "موديل أدق"
         tts = "صوت عربي" if self.speaker.mode == "sapi" else "أصوات جاهزة"
         hotkey = str(self.cfg.get("hotkey")).replace("ctrl", "Ctrl").replace("space", "Space")
-        self.canvas.itemconfigure(self.model_label,
-                                  text=ar(f"{model} · {tts} · {hotkey}"))
+        self._footer(f"{model} · {tts} · {hotkey}")
 
     def _drag_start(self, event) -> None:
         self._drag = (event.x_root - self.winfo_x(), event.y_root - self.winfo_y())
@@ -622,8 +636,8 @@ class DevVoiceApp(tk.Tk):
     def _paint_demo_state(self) -> None:
         """Put the window into a representative state (used by the CI shots)."""
         self._set_state("recording")
-        self.canvas.itemconfigure(self.heard_id, text=ar("افتح جوجل كروم"))
-        self.canvas.itemconfigure(self.action_id, text=ar("فتحت Chrome"))
+        self._heard("افتح جوجل كروم")
+        self._action("فتحت Chrome")
         self._status("61 مللي ثانية · فتح")
         self._level = 0.8
         self._refresh_model_label()
