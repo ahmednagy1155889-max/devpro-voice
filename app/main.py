@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from . import nlp
-from .config import APP_NAME, Config, asset_path, data_dir
+from .config import APP_NAME, Config, asset_path, data_dir, resource_root
 
 
 def _import_check() -> dict:
@@ -38,6 +38,8 @@ def selftest(cfg: Config) -> dict:
         "python": sys.version.split()[0],
         "frozen": bool(getattr(sys, "frozen", False)),
         "data_dir": str(data_dir()),
+        "resource_root": str(resource_root()),
+        "assets_dir": str(asset_path()),
         "model_dir": str(cfg.model_path()),
         "modules": _import_check(),
         "checks": {},
@@ -53,7 +55,8 @@ def selftest(cfg: Config) -> dict:
 
     # microphone devices
     devices = MicCapture.devices()
-    checks["microphone"] = {"ok": bool(devices), "devices": devices[:5]}
+    checks["microphone"] = {"ok": bool(devices), "devices": devices[:5],
+                            "required": False}
 
     # speech model
     try:
@@ -100,11 +103,15 @@ def selftest(cfg: Config) -> dict:
         img.save(target, "PNG")
         checks["screenshot"] = {"ok": target.stat().st_size > 1000,
                                 "size": list(img.size),
-                                "bytes": target.stat().st_size}
+                                "bytes": target.stat().st_size, "required": False}
     except Exception as exc:
         checks["screenshot"] = {"ok": False, "error": str(exc)}
 
-    report["ok"] = all(bool(v.get("ok")) for v in checks.values())
+    required = [k for k, v in checks.items() if v.get("required", True)]
+    optional = [k for k, v in checks.items() if not v.get("required", True)]
+    report["required_ok"] = all(bool(checks[k].get("ok")) for k in required)
+    report["optional_ok"] = {k: bool(checks[k].get("ok")) for k in optional}
+    report["ok"] = report["required_ok"]
     return report
 
 

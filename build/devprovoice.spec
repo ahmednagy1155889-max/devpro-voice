@@ -2,13 +2,19 @@
 """PyInstaller spec: portable onedir build with model, assets and icon."""
 from pathlib import Path
 
-ROOT = Path(SPECPATH).resolve().parent
-datas = [(str(ROOT / "assets"), "assets")]
-models = ROOT / "models"
-if models.is_dir():
-    datas.append((str(models), "models"))
+from PyInstaller.utils.hooks import collect_all
 
-hidden = [
+ROOT = Path(SPECPATH).resolve().parent
+# assets ship inside the bundle; the speech model sits next to the exe instead,
+# so it can be swapped for the bigger one without rebuilding anything.
+datas = [(str(ROOT / "assets"), "assets")]
+
+vosk_datas, vosk_binaries, vosk_hidden = collect_all("vosk")
+datas += vosk_datas
+binaries = vosk_binaries
+hidden = vosk_hidden
+
+hidden += [
     "sounddevice", "_sounddevice_data", "pystray._win32", "comtypes",
     "pyttsx3.drivers", "pyttsx3.drivers.sapi5", "PIL.ImageGrab", "vosk",
     "arabic_reshaper", "bidi", "bidi.algorithm", "tkinter", "tkinter.filedialog",
@@ -18,7 +24,7 @@ hidden = [
 a = Analysis(
     [str(ROOT / "run.py")],
     pathex=[str(ROOT)],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hidden,
     hookspath=[],

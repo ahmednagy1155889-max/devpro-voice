@@ -56,8 +56,15 @@ def data_dir() -> Path:
     return fallback
 
 
+def resource_root() -> Path:
+    """Where bundled read-only resources live (PyInstaller unpacks to _MEIPASS)."""
+    if getattr(sys, "frozen", False):
+        return Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+    return Path(__file__).resolve().parent.parent
+
+
 def asset_path(*parts: str) -> Path:
-    return app_root().joinpath("assets", *parts)
+    return resource_root().joinpath("assets", *parts)
 
 
 class Config:

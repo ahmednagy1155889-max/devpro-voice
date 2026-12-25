@@ -144,17 +144,19 @@ class DevVoiceApp(tk.Tk):
                            outline=C["line"], width=1)
         self.hotkey_text = cv.create_text(320, 21, text=self.cfg.get("hotkey", "ctrl+space"),
                                           fill=C["muted"], font=f(8))
+        marker = len(cv.find_all())
         icons.cross(cv, 400, 21, 12, C["muted"], 1.8)
+        self._tag_new("btn_close", marker)
         cv.tag_bind("btn_close", "<Button-1>", lambda _e: self._hide_to_tray())
-        cv.addtag_withtag("btn_close", cv.find_all()[-1])
 
         # mic button
         self.mic_ring = cv.create_oval(26, 64, 106, 144, outline=C["line"], width=2)
         self.mic_body = cv.create_oval(36, 74, 96, 134, fill=C["panel2"],
                                        outline=C["panel2"])
+        marker = len(cv.find_all())
         icons.mic(cv, 66, 100, 34, C["teal2"], 2.0)
+        self._tag_new("btn_mic", marker)
         cv.tag_bind("btn_mic", "<Button-1>", lambda _e: self._click_mic())
-        cv.addtag_withtag("btn_mic", cv.find_all()[-1])
 
         # heard / action / status
         self.heard = tk.Label(self, text="", bg=C["bg"], fg=C["text"], font=f(13),
@@ -191,20 +193,22 @@ class DevVoiceApp(tk.Tk):
         # bottom bar
         self.model_label = cv.create_text(26, 252, text="", fill=C["muted"],
                                           font=f(8), anchor="w")
+        marker = len(cv.find_all())
         icons.gear(cv, 330, 252, 16, C["muted"], 1.8)
-        cv.addtag_withtag("btn_settings", cv.find_all()[-1])
+        self._tag_new("btn_settings", marker)
+        marker = len(cv.find_all())
         icons.lines(cv, 364, 252, 15, C["muted"], 1.8)
-        cv.addtag_withtag("btn_logs", cv.find_all()[-1])
-        self.spark_ids = []
+        self._tag_new("btn_logs", marker)
+        marker = len(cv.find_all())
         icons.spark(cv, 398, 252, 17, C["muted"], 1.6)
-        cv.addtag_withtag("btn_vision", cv.find_all()[-1])
+        self.spark_ids = cv.find_all()[marker:]
+        self._tag_new("btn_vision", marker)
         cv.tag_bind("btn_settings", "<Button-1>", lambda _e: self.open_settings())
         cv.tag_bind("btn_logs", "<Button-1>", lambda _e: self.open_logs())
         cv.tag_bind("btn_vision", "<Button-1>", lambda _e: self.toggle_phase2())
 
-        # drag
-        for item in ("all",):
-            pass
+        # drag / escape hatch when the tray is unavailable
+        self.bind("<Escape>", lambda _e: self.shutdown())
         cv.bind("<Button-1>", self._drag_start)
         cv.bind("<B1-Motion>", self._drag_move)
 
@@ -246,11 +250,17 @@ class DevVoiceApp(tk.Tk):
         self._t_press = time.perf_counter()
         try:
             self.asr.begin()
+        except Exception as exc:  # missing model, missing vosk, ...
+            self.log.error("asr_failed", error=str(exc))
+            self._ui(lambda: self._status("موديل الصوت مش جاهز - افتح الإعدادات"))
+            self.speaker.say("", "err_failed")
+            return
+        try:
             self.mic.start()
         except MicError as exc:
             self.log.error("mic_failed", error=str(exc))
             self._ui(lambda: self._status("الميكروفون مش شغال"))
-            self.speaker.say(ar("الميكروفون مش شغال"), "err_heard")
+            self.speaker.say("", "err_heard")
             return
         self._ui(lambda: self._set_state("recording"))
         self._ui(lambda: self._status("بسمعك... سيب لما تخلص كلام"))
@@ -307,6 +317,10 @@ class DevVoiceApp(tk.Tk):
         self.heard.configure(text=ar(text) if text else ar("(مفيش كلام)"))
         ms = res["ms_grammar"] + res["ms_open"]
         self._status(f"{res['cmd'].kind} · {ms:.0f}ms تحليل · {latency:.0f}ms للأمر")
+
+    def _tag_new(self, tag: str, marker: int) -> None:
+        for item in self.canvas.find_all()[marker:]:
+            self.canvas.addtag_withtag(tag, item)
 
     def _status(self, text: str) -> None:
         self.status.configure(text=ar(text))
@@ -389,7 +403,7 @@ class DevVoiceApp(tk.Tk):
             self.speaker.say("", key)
         if not ok:
             self._ui(lambda: self._set_state("error"))
-            self.after(900, lambda: self._set_state("idle"))
+            self._ui(lambda: self.after(900, lambda: self._set_state("idle")))
 
     # ------------------------------------------------------------------ input
     def _click_mic(self) -> None:
@@ -427,8 +441,9 @@ class DevVoiceApp(tk.Tk):
         self.cfg["phase2_enabled"] = enabled
         self.cfg.save()
         self._status("الذكاء الاصطناعي: شغال (أبطأ)" if enabled else "الذكاء الاصطناعي: مقفول")
-        self.canvas.itemconfigure("btn_vision",
-                                  fill=C["teal2"] if enabled else C["muted"])
+        for item in self.spark_ids:
+            self.canvas.itemconfigure(item,
+                                      outline=C["teal2"] if enabled else C["muted"])
 
     def _run_vision(self, goal: str) -> None:
         key = str(self.cfg.get("groq_key") or "").strip()
@@ -781,7 +796,16 @@ class SettingsWindow(_DarkWindow):
         app._bind_hotkey()
         app.asr = VoskASR(app.cfg.model_path(),
                           use_grammar=bool(app.cfg.get("use_grammar")))
-        threading.Thread(target=app.asr.load, daemon=True).start()
+
+        def warm():
+            try:
+                app.asr.load()
+                app._ui(lambda: app._status("الموديل جاهز"))
+            except Exception as exc:
+                app.log.error("model_failed", error=str(exc))
+                app._ui(lambda: app._status("الموديل مش موجود - راجع المسار"))
+
+        threading.Thread(target=warm, daemon=True).start()
         app.index.refresh_async()
         app._refresh_model_label()
         app._status("اتحفظ ✅")

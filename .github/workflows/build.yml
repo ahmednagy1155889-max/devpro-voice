@@ -40,6 +40,12 @@ jobs:
       - name: Build exe
         run: pyinstaller --noconfirm build/devprovoice.spec
 
+      - name: Place the speech model next to the exe
+        run: |
+          Copy-Item -Recurse -Force models dist/DevProVoice/models
+          Get-ChildItem dist/DevProVoice | Format-Table Name
+        shell: pwsh
+
       - name: Selftest the packaged exe
         run: |
           dist/DevProVoice/DevProVoice.exe --selftest | tee selftest.json
@@ -57,6 +63,7 @@ jobs:
 
       - name: Package zip
         run: |
+          Remove-Item -Recurse -Force dist/DevProVoice/data -ErrorAction SilentlyContinue
           Compress-Archive -Path dist/DevProVoice/* -DestinationPath DevProVoice-win64.zip -Force
           Get-Item DevProVoice-win64.zip | Format-Table Name,Length
         shell: pwsh
