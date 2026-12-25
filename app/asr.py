@@ -58,9 +58,8 @@ class VoskASR:
     def begin(self) -> None:
         self.load()
         self._buffer = bytearray()
-        self._gram = KaldiRecognizer(self.model, SAMPLE_RATE, self._grammar) \
-            if self.use_grammar else None
-        self._open = KaldiRecognizer(self.model, SAMPLE_RATE)
+        self._gram = self.new_recognizer(True) if self.use_grammar else None
+        self._open = self.new_recognizer(False)
 
     def feed(self, pcm: bytes) -> None:
         if not pcm:
@@ -95,7 +94,7 @@ class VoskASR:
 
         t0 = time.perf_counter()
         try:
-            rec = KaldiRecognizer(self.model, SAMPLE_RATE)
+            rec = self.new_recognizer(False)
             for i in range(0, len(pcm), 8000):
                 rec.AcceptWaveform(pcm[i:i + 8000])
             out["open_text"] = json.loads(rec.FinalResult()).get("text", "")
@@ -111,11 +110,16 @@ class VoskASR:
         return out
 
     # -- helpers -------------------------------------------------------
+    def new_recognizer(self, grammar: bool = False):
+        """vosk only accepts a third argument when it is a real grammar string."""
+        if grammar:
+            return KaldiRecognizer(self.model, SAMPLE_RATE, self._grammar)
+        return KaldiRecognizer(self.model, SAMPLE_RATE)
+
     def recognize_pcm(self, pcm: bytes, grammar: bool = False) -> tuple[str, float]:
         self.load()
         t0 = time.perf_counter()
-        rec = KaldiRecognizer(self.model, SAMPLE_RATE,
-                              self._grammar if grammar else None)
+        rec = self.new_recognizer(grammar)
         for i in range(0, len(pcm), 8000):
             rec.AcceptWaveform(pcm[i:i + 8000])
         text = json.loads(rec.FinalResult()).get("text", "")
