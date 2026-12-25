@@ -52,12 +52,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
         shell: pwsh
 
-      - name: Screenshots
+      - name: Screenshot (main window)
         run: |
-          dist/DevProVoice/DevProVoice.exe --screenshot dist/ui-main.png
-          Start-Sleep -Seconds 2
-          dist/DevProVoice/DevProVoice.exe --screenshot-settings dist/ui-settings.png
-          Start-Sleep -Seconds 2
+          $exe = "dist/DevProVoice/DevProVoice.exe"
+          $proc = Start-Process -FilePath $exe -ArgumentList "--screenshot","dist/ui-main.png" -PassThru -Wait
+          Get-ChildItem dist/*.png | Format-Table Name,Length
+        shell: pwsh
+
+      - name: Screenshot (settings window)
+        run: |
+          $exe = "dist/DevProVoice/DevProVoice.exe"
+          $proc = Start-Process -FilePath $exe -ArgumentList "--screenshot-settings","dist/ui-settings.png" -PassThru -Wait
           Get-ChildItem dist/*.png | Format-Table Name,Length
         shell: pwsh
 
